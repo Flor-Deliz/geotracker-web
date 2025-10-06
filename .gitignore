@@ -1,0 +1,23 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+
+# Datos del sistema
+devices/**/last.json
+devices/**/track.json
+devices/tokens.json
+
+# Logs
+*.log
+*.pid
+
+# Certificados y secretos
+*.crt
+*.key
+secrets*.json
+
+# Archivos temporales de editor/OS
+.DS_Store
+*.swp
+*.swo

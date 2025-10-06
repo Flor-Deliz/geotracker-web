@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>GeoTracker Web - Panel</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <style>
+    html,body,#map{height:100%;margin:0}
+    .panel{position:absolute;top:10px;left:10px;background:#fff;padding:8px 10px;border-radius:10px;
+           box-shadow:0 2px 12px rgba(0,0,0,.15);z-index:1000;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+    select,button,label{font-size:14px}
+    button{padding:6px 10px;border-radius:8px;border:1px solid #ddd;cursor:pointer}
+    .sep{width:1px;height:24px;background:#ddd;margin:0 4px}
+  </style>
+</head>
+<body>
+<div class="panel">
+  <label>Dispositivo:</label>
+  <select id="device"></select>
+  <button id="refresh">Actualizar</button>
+  <label><input type="checkbox" id="follow" checked/> Seguir</label>
+  <span class="sep"></span>
+  <button id="play">Reproducir</button>
+  <button id="stop">Pausa</button>
+  <a id="csv" href="#" download>Exportar CSV</a>
+  <button id="clear" title="Vaciar traza del dispositivo">Limpiar</button>
+  <a href="track.html" style="margin-left:8px">Registrar →</a>
+</div>
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const map = L.map('map').setView([-13.517,-71.978], 13);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19}).addTo(map);
+
+let marker=null, poly=null, latlngs=[], playbackTimer=null;
+
+async function loadDevices() {
+  const res = await fetch('/devices');
+  const devs = await res.json(); // [{device_id, name}]
+  const sel = document.getElementById('device');
+  sel.innerHTML = '';
+  devs.forEach(({device_id, name}) => {
+    const opt = document.createElement('option');
+    opt.value = device_id; opt.textContent = `${name} (${device_id})`;
+    sel.appendChild(opt);
+  });
+  if (devs.length) { sel.value = devs[0].device_id; await draw(sel.value); }
+  updateCsvLink();
+}
+
+async function draw(device) {
+  // último punto
+  const lastRes = await fetch(`/devices/${device}/last.json`);
+  if (lastRes.ok) {
+    const last = await lastRes.json();
+    const ll = [last.lat, last.lon];
+    if (!marker) marker = L.marker(ll).addTo(map); else marker.setLatLng(ll);
+    marker.bindPopup(`📍 ${last.name}<br>${last.lat.toFixed(6)}, ${last.lon.toFixed(6)}<br>±${Math.round(last.accuracy)} m`);
+    if (document.getElementById('follow').checked) map.setView(ll, 16);
+  }
+  // traza
+  const trRes = await fetch(`/devices/${device}/track.json`);
+  latlngs = trRes.ok ? (await trRes.json()).map(p => [p.lat, p.lon]) : [];
+  if (poly) poly.remove();
+  if (latlngs.length) poly = L.polyline(latlngs, {weight:4}).addTo(map);
+  updateCsvLink();
+}
+
+function updateCsvLink() {
+  const d = document.getElementById('device').value;
+  const a = document.getElementById('csv');
+  a.href = d ? `/devices/${d}/track.csv` : '#';
+}
+
+document.getElementById('refresh').onclick = () => {
+  const d = document.getElementById('device').value; if (d) draw(d);
+};
+document.getElementById('device').onchange = () => { stopPlayback(); draw(document.getElementById('device').value); updateCsvLink(); };
+document.getElementById('follow').onchange = () => {};
+
+function stopPlayback(){ if (playbackTimer){ clearInterval(playbackTimer); playbackTimer=null; } }
+document.getElementById('stop').onclick = stopPlayback;
+
+document.getElementById('play').onclick = () => {
+  stopPlayback();
+  if (!latlngs.length) return;
+  let i = 0;
+  playbackTimer = setInterval(() => {
+    const ll = latlngs[i];
+    if (!marker) marker = L.marker(ll).addTo(map); else marker.setLatLng(ll);
+    if (document.getElementById('follow').checked) map.setView(ll, 16);
+    i++; if (i >= latlngs.length) stopPlayback();
+  }, 300); // velocidad de reproducción
+};
+
+document.getElementById('clear').onclick = async () => {
+  const d = document.getElementById('device').value;
+  if (!d) return;
+  if (!confirm('¿Vaciar la traza de '+d+'?')) return;
+  await fetch(`/devices/${d}/clear`, {method:'POST'});
+  draw(d);
+};
+
+// Refresco automático cada 3 s para ver movimiento en vivo
+setInterval(() => {
+  const d = document.getElementById('device').value;
+  if (d) draw(d);
+}, 3000);
+
+loadDevices();
+</script>
+</body>
+</html>
+

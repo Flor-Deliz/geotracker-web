@@ -1,0 +1,12 @@
+[Unit]
+Description=GeoTracker Flask (Gunicorn)
+After=network.target
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/geotracker-web
+Environment="PATH=/opt/geotracker-web/.venv/bin"
+ExecStart=/opt/geotracker-web/.venv/bin/gunicorn -w 2 -b 127.0.0.1:8001 app:app
+Restart=always
+[Install]
+WantedBy=multi-user.target

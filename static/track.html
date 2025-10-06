@@ -1,0 +1,72 @@
+<!doctype html><html lang="es"><head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>GeoTracker Web - Registrar y Enviar</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>body{font-family:system-ui,sans-serif;margin:16px}#map{height:60vh;margin-top:12px}.card{max-width:720px;padding:12px;border:1px solid #ddd;border-radius:10px}label,input,button{font-size:16px}input{padding:8px;width:100%;margin:6px 0}button{padding:10px 14px;border-radius:8px;border:1px solid #ccc;cursor:pointer}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}</style>
+</head><body>
+<div class="card">
+  <h2>Regístrate y comparte tu ubicación</h2>
+  <div id="step-register">
+    <label>Tu nombre</label>
+    <input id="name" placeholder="Ej: Jose Perez"/>
+    <button id="btnRegister">Registrar y comenzar</button>
+    <p id="msg" style="color:#d00"></p>
+  </div>
+  <div id="step-tracking" style="display:none">
+    <div class="row">
+      <div>Conectado como <b id="who"></b></div>
+      <button id="btnStop">Detener</button>
+      <a href="/" style="margin-left:auto">Ir al Mapa →</a>
+    </div>
+    <div id="status">Esperando posición…</div>
+    <div id="map"></div>
+    <small>Tip: en móviles es mejor usar <b>HTTPS</b> para ubicación precisa.</small>
+  </div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const API_BASE = location.origin;
+let creds = JSON.parse(localStorage.getItem('gt_creds')||'null');
+let watchId=null, map=null, marker=null;
+
+function showTracking(){
+  document.getElementById('step-register').style.display='none';
+  document.getElementById('step-tracking').style.display='block';
+  document.getElementById('who').textContent = creds.name + ' ('+creds.device_id+')';
+  if(!map){ map = L.map('map').setView([0,0],2); L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map); }
+  startWatch();
+}
+async function register(){
+  const name=document.getElementById('name').value.trim();
+  if(!name){ document.getElementById('msg').textContent='Escribe tu nombre.'; return; }
+  document.getElementById('msg').textContent='';
+  const res=await fetch(API_BASE+'/api/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+  const data=await res.json();
+  if(!data.ok){ document.getElementById('msg').textContent=data.error||'Error registrando'; return; }
+  creds={device_id:data.device_id,name:data.name};
+  localStorage.setItem('gt_creds',JSON.stringify(creds));
+  showTracking();
+}
+function startWatch(){
+  if(!('geolocation' in navigator)){ document.getElementById('status').textContent='Tu navegador no soporta Geolocalización.'; return; }
+  watchId = navigator.geolocation.watchPosition(async pos=>{
+    const {latitude,longitude,accuracy,speed}=pos.coords;
+    const payload={device_id:creds.device_id,lat:latitude,lon:longitude,accuracy:accuracy??-1,speed:speed??-1,ts:Date.now()};
+    const ll=[latitude,longitude];
+    if(!marker){ marker=L.marker(ll).addTo(map); } else { marker.setLatLng(ll); }
+    map.setView(ll,16);
+    document.getElementById('status').textContent=`📍 ${latitude.toFixed(6)}, ${longitude.toFixed(6)} (±${Math.round(accuracy||0)} m)`;
+    try{
+      await fetch(API_BASE+'/api/position',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    }catch(e){}
+  }, err=>{
+    document.getElementById('status').textContent='Error: '+err.message+(location.protocol!=='https:'?' (usa HTTPS para mejor precisión)':'');
+  }, {enableHighAccuracy:true,maximumAge:1000,timeout:10000});
+}
+function stopWatch(){ if(watchId!==null) navigator.geolocation.clearWatch(watchId); watchId=null; }
+
+document.getElementById('btnRegister').onclick=register;
+document.getElementById('btnStop').onclick=()=>{ stopWatch(); document.getElementById('status').textContent='Detenido.'; };
+if(creds && creds.device_id) showTracking();
+</script>
+</body></html>
